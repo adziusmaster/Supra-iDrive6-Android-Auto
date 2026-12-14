@@ -112,6 +112,31 @@ grep create /dev/shmem/nbt-aad-app.log
 ```
 which shows something like `create(name=NbtAad) rhmiapp-7 (...)`.
 
+## No flash drive? Copy the files over the ENET cable
+The head unit can read files straight from your laptop with its own `fs-http` driver. Nothing extra has to be put on the car first. The head unit has no `scp`, and `/dev/shmem` can't hold folders. This route avoids both.
+
+1. Put the release files in one flat folder on the laptop: `nbt-aad`, `kombi-player` and the five plugin files from `Releases.zip`.
+2. Find the laptop's address on the ENET cable (a `169.254.x.x` address; `ifconfig` on macOS/Linux, `ipconfig` on Windows), then serve the folder **on port 8000**:
+   ```bash
+   python3 tools/serve_release.py ./release-folder 169.254.A.B 8000
+   ```
+   It has to be port 8000 (or 80): the head unit's OBD firewall drops TCP on the ENET port except 22, 23, 80, 8000 and a few BMW diagnostic ports. Other ports fail with `No route to host`. Python's own `http.server` won't work, because `fs-http` reads files with HTTP Range requests and that server ignores them.
+3. On the head unit (the `hu-omap` node, usually `169.254.199.119`), mount the laptop and stage the files on the head unit itself:
+   ```bash
+   fs-http -p 8000 -r / -s 169.254.A.B -m /fs/laptop -t 10 -c 5 -M /dev/null
+   ls -l /fs/laptop/            # all seven files, sizes as on the laptop
+   mkdir /tmp/aa-new
+   cp /fs/laptop/* /tmp/aa-new/
+   ```
+4. Do Steps 2 to 4 above with `/tmp/aa-new/...` in place of `/mnt/umassXXXXX/...` (the plugin files are in `/tmp/aa-new/` too, not in a `Releases` folder). Copy `kombi-player` to `/opt/aa/` next to `nbt-aad` and `chmod 755` both.
+5. Clean up, then reboot (Step 6):
+   ```bash
+   slay -f fs-http
+   rm -rf /tmp/aa-new
+   ```
+
+The head unit has no `md5`/`cksum`. To check a file arrived intact, hash it from the laptop: `ssh <options> root@169.254.199.119 'cat /opt/aa/nbt-aad' | shasum -a 256`, and compare that with the file on the laptop.
+
 ## Something went wrong? Roll back
 The `.old` copies are exactly what you had before the update. To put them back, connect and unlock like in Step 1, stop Android Auto like in Step 2, then:
 ```bash
